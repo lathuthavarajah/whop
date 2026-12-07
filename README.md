@@ -1,53 +1,46 @@
 # whop-ledger
 
-Turn a Whop business's webhook stream into a Postgres 16 double-entry ledger, then prove it against the Whop REST API every few minutes.
+Double-entry ledger and webhook reconciler for Whop payments.
 
-Webhooks get dropped, retried, duplicated, or delivered out of order (`refund.created` arriving before `payment.succeeded`). `whop-ledger` pairs a fast webhook receiver and state-machine applier with a periodic reconciler so any missed event is caught and repaired within one cycle, with zero double-counting even under 10x duplicate delivery or late webhooks arriving after reconciliation.
+Webhooks get dropped, retried, duplicated, or delivered out of order (`refund.created` showing up before `payment.succeeded`). `whop-ledger` ingests Whop webhooks into Postgres 16 as balanced double-entry journal entries and runs a periodic sweep against the Whop REST API to catch and repair anything missed.
 
 ![whop-ledger architecture](docs/assets/architecture.svg)
 
+## How it stays accurate
+
+Every event can reach the ledger through either the webhook stream or the reconciler, so losing a webhook causes at most one reconciliation cycle of lag instead of permanent drift.
+
+To keep delayed webhooks from double-counting after a repair, deduplication runs at two layers in Postgres: `raw_events` enforces `UNIQUE (webhook_id)` for transport retries, and `journal_entries` enforces `UNIQUE (idempotency_key)` per domain transition (`payment:{id}:succeeded`, `refund:{id}:created`, etc.). If a delayed webhook shows up after the reconciler already repaired it, the applier marks it `superseded_by_reconciler` and posts nothing.
+
+A deferred Postgres constraint trigger checks that every journal entry's postings sum to zero at commit time, and updates/deletes on posted entries are blocked. Amounts are parsed from Whop's JSON major-unit numbers via `json.Number` directly into `int64` minor units—no `float64` in the money path.
+
+See [docs/design.md](docs/design.md) for the full design and trade-offs (including why Redis is left out and how amount mismatches are quarantined instead of auto-repaired).
+
 ## Status
 
-In progress (targeting v0.1.0 by December 10). See [docs/design.md](docs/design.md) for the full architecture and [docs/roadmap.md](docs/roadmap.md) for daily milestones.
+In progress (see [docs/roadmap.md](docs/roadmap.md)). Working so far:
 
-## Guarantees
+- `internal/money` — exact decimal parsing (`json.Number` to `int64` minor units), ISO currency exponents, checked arithmetic, roundtrip fuzz tests.
+- `pkg/whopwebhook` — standalone zero-dependency Whop Standard Webhooks verifier (`ws_` raw-byte HMAC-SHA256 and `whsec_` fallback), key rotation, replay window, and `net/http` middleware.
 
-- **Two-layer idempotency:** Transport dedupe on `raw_events.webhook_id` plus semantic accounting dedupe on `journal_entries.idempotency_key` (`payment:{id}:succeeded`, `refund:{id}:created`, etc.). If a delayed webhook arrives after the reconciler already repaired it, the applier marks it `superseded_by_reconciler` with zero double-counting.
-- **Database-enforced double entry:** A `DEFERRABLE INITIALLY DEFERRED` Postgres constraint trigger rejects any transaction whose postings do not sum to zero per `(journal_entry_id, currency)`. Journal entries and postings are append-only (`UPDATE`/`DELETE` blocked by trigger).
-- **Order independence:** Child events arriving before their parent park in `parked_events`, wake automatically when the parent commits, and trigger a targeted API lookup if orphaned longer than 10 minutes.
-- **No floating-point money:** Whop's JSON major-unit amounts (e.g. `50.0`) are parsed via `json.Number` exact decimal arithmetic directly into `int64` minor units with explicit ISO-4217 currency codes.
-- **Whop-native webhook verification:** Standalone zero-dependency Go package (`pkg/whopwebhook`) handling Whop's `ws_` raw-byte HMAC-SHA256 secrets, space-separated `v1` key rotation, constant-time comparison, and 5-minute replay window.
+## Using `pkg/whopwebhook` standalone
 
-## Standalone webhook package
-
-If you only need to verify Whop Standard Webhooks in Go without pulling in an SDK, `pkg/whopwebhook` has zero external dependencies and handles Whop's `ws_` raw-byte HMAC key directly:
+Whop signing secrets start with `ws_` and use the literal UTF-8 bytes as the HMAC-SHA256 key rather than base64-decoding like generic `whsec_` Standard Webhooks libraries expect. You can import the verifier on its own without pulling in the rest of the service:
 
 ```go
 verifier, err := whopwebhook.New(os.Getenv("WHOP_WEBHOOK_SECRET"))
 if err != nil {
-    log.Fatal(err)
+	log.Fatal(err)
 }
-// inside your net/http handler, pass the raw unread body bytes:
+
+// pass the raw unread request body bytes:
 if err := verifier.Verify(rawBody, r.Header); err != nil {
-    http.Error(w, "invalid signature", http.StatusUnauthorized)
-    return
+	http.Error(w, "invalid signature", http.StatusUnauthorized)
+	return
 }
 ```
 
-## CLI surface
-
-| Command | Description |
-| --- | --- |
-| `whop-ledger serve` | Run the webhook receiver, applier worker, reconciler, Read API, `/metrics`, and embedded dashboard |
-| `whop-ledger reconcile` | Run a single reconciliation pass against the Whop API and print drift summary |
-| `whop-ledger replay --since <rfc3339>` | Rebuild ledger state from persisted `raw_events` |
-| `whop-ledger backfill` | Import historical payments, refunds, disputes, and payouts from the Whop API |
-| `whop-ledger export --format csv` | Export balanced ledger entries for accounting |
-| `whop-ledger chaos` | Fire signed fault scenarios (duplicates, drops, out-of-order, late delivery) |
-| `whop-ledger bench` | Measure webhook ingest latency, sustained throughput, and end-to-end ledger lag |
-| `whop-ledger mcp` | Serve read-only ledger inspection tools over stdio for coding agents |
-
-## Local setup
+## Local dev
 
 Requires Go 1.24+ and PostgreSQL 16:
 
@@ -56,24 +49,6 @@ createdb whop_ledger
 createdb whop_ledger_test
 export DATABASE_URL="postgres://localhost:5432/whop_ledger?sslmode=disable"
 make vet race
-```
-
-## Repository layout
-
-```text
-cmd/whop-ledger/   CLI and HTTP server entrypoint
-pkg/whopwebhook/   Zero-dependency Whop Standard Webhooks verifier (ws_ + whsec_)
-internal/money/    Exact decimal-to-minor-unit money types (no float64)
-internal/ledger/   Postgres 16 schema, posting rules, and invariant store
-internal/receiver/ HTTP webhook intake and raw event persistence
-internal/applier/  SKIP LOCKED worker, state machine, and out-of-order parking
-internal/whopclient/ Whop REST API client and deterministic sandbox simulator
-internal/reconciler/ Periodic API sweep, auto-repair, and drift quarantine
-internal/api/      REST Read API, CSV export, OpenAPI spec, and /metrics
-internal/chaos/    Signed fault injector and concurrency load benchmark
-internal/mcpserver/ Stdio MCP tools (explain_balance, inspect_payment, drift_report)
-web/               Embedded seller dashboard and interactive Chaos Sandbox Lab
-docs/              Design RFC, roadmap, OpenAPI spec, and SVG diagrams
 ```
 
 ## License
