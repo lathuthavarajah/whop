@@ -1,6 +1,6 @@
 # whop-ledger
 
-Double-entry ledger and webhook reconciler for Whop payments.
+Double entry ledger and webhook reconciler for Whop payments.
 
 Webhooks get dropped, retried, duplicated, or delivered out of order (`refund.created` showing up before `payment.succeeded`). `whop-ledger` ingests Whop webhooks into Postgres 16 as balanced double-entry journal entries and runs a periodic sweep against the Whop REST API to catch and repair anything missed.
 
