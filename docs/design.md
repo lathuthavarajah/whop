@@ -64,3 +64,46 @@ Accounts are scoped per currency (`usd`, `eur`, `gbp`, `jpy`, etc.). Debits are 
 | `transfer.completed` | `transfers_out` | `whop_balance` | `transfer:{id}:completed` |
 
 Non-posting lifecycle states (`payment.pending`, `payment.requires_action`, `payment.failed`, `dispute_alert.created`, `payout.requested`) update `entity_states` and surface alerts without writing journal postings.
+
+## Out-of-order events and parking
+
+A `refund.created` or `dispute.created` event can arrive before `payment.succeeded`. Applying it naively fails referential checks or creates broken payment timelines.
+
+Instead, events are applied through a per-entity state machine:
+
+1. If a child event references a parent `payment_id` that has not reached `succeeded` in `entity_states`, the applier moves the event to `parked_events` keyed by `parent_id`.
+2. When `payment.succeeded` commits, the applier wakes every parked event waiting on that `payment_id` in the same processing cycle so they apply immediately.
+3. If an event remains parked for more than 10 minutes without its parent arriving, the reconciler issues a targeted single-entity lookup (`GET /payments/{id}`) rather than waiting for a full watermark sweep.
+
+## Reconciler: auto-repair vs. quarantine
+
+Not all drift should be auto-repaired. The reconciler classifies every discrepancy into one of two categories:
+
+- **Auto-repair (`missing_webhook`, `stale_state`):** Whop's API reports a settled payment, refund, dispute resolution, or payout that does not yet have a corresponding `idempotency_key` in `journal_entries`. The reconciler posts the missing balanced entry tagged `source = 'reconciler'` and increments the drift-repaired counter.
+- **Quarantine (`amount_mismatch`):** A journal entry for the same `idempotency_key` already exists, but its minor-unit amount or currency disagrees with the API response. Because journal history is append-only, the reconciler never silently overwrites or reverses it; it writes a `drift_incidents` record with full payloads and surfaces a critical alert for manual review.
+
+## Webhook verification (`ws_` secret handling)
+
+Whop signs webhooks using the Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`) with HMAC-SHA256 over `"{webhook-id}.{webhook-timestamp}.{raw-body}"`.
+
+One important Whop-specific detail: generic Standard Webhooks libraries assume signing secrets start with `whsec_` and base64-decode the remainder before computing the HMAC. Whop issues signing secrets prefixed with `ws_` and uses the **raw UTF-8 bytes of the entire `ws_...` string** directly as the HMAC key. Passing a Whop secret into a strict `whsec_` library causes verification to fail.
+
+`pkg/whopwebhook` is a standalone, zero-dependency Go package that handles `ws_` raw-byte keys (while still supporting `whsec_` base64 keys), space-separated `v1,<base64>` signatures for key rotation, constant-time comparison via `hmac.Equal`, and a configurable replay window (default 5 minutes).
+
+## Trade-offs and alternatives rejected
+
+### No Redis for webhook deduplication
+
+An earlier sketch put Redis in front of Postgres as a fast `webhook-id` pre-check. Redis is omitted here on purpose:
+
+- Postgres must remain the source of truth for `UNIQUE (webhook_id)` regardless, because a cache eviction or failover cannot be allowed to cause double-counting.
+- At target single-node intake (~2,000 events/s), a direct `INSERT INTO raw_events ... ON CONFLICT (webhook_id) DO NOTHING` on a narrow B-tree index comfortably stays under 20 ms p99 without maintaining an extra networked dependency.
+- Dropping Redis removes an entire class of split-brain and operational failure modes while keeping deployment to one binary and one database.
+
+### Single Go binary with embedded dashboard
+
+Rather than splitting the seller dashboard into a separate Next.js service with its own build pipeline, CORS configuration, and deployment target, the UI is bundled with `esbuild` and embedded into `whop-ledger` via `embed.FS`. One binary serves the webhook receiver, Read API, Prometheus `/metrics`, interactive Chaos Sandbox Lab, and seller dashboard—and can run standalone or inside a Whop App iframe.
+
+### Derived balances instead of mutable balance columns
+
+Maintaining a `current_balance` column updated alongside every posting introduces row-level lock contention on hot merchant accounts and allows balance drift if any code path forgets an update. Computing balances from indexed `postings` guarantees that reported balances always equal the immutable journal history.
