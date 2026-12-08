@@ -145,3 +145,157 @@ func RefundCreatedEntry(p RefundCreatedParams) (EntryRequest, error) {
 	}
 	return req, nil
 }
+
+// DisputeParams describes a dispute lifecycle event (created, won, or lost).
+type DisputeParams struct {
+	DisputeID  string
+	PaymentID  string
+	Amount     money.Amount
+	DisputeFee money.Amount // optional; charged on lost disputes when > 0
+	Source     Source
+	WebhookID  string
+	OccurredAt time.Time
+	Metadata   map[string]any
+}
+
+// DisputeCreatedEntry holds disputed funds out of available whop_balance:
+//
+//	DR disputes_held (+amount)
+//	CR whop_balance  (-amount)
+func DisputeCreatedEntry(p DisputeParams) (EntryRequest, error) {
+	return buildSimplePairEntry(
+		p.DisputeID, p.PaymentID,
+		fmt.Sprintf("dispute:%s:created", p.DisputeID),
+		"dispute.created", "dispute",
+		AccountDisputesHeld, AccountWhopBalance,
+		p.Amount, p.Source, p.WebhookID, p.OccurredAt, p.Metadata,
+	)
+}
+
+// DisputeWonEntry releases held dispute funds back into whop_balance:
+//
+//	DR whop_balance  (+amount)
+//	CR disputes_held (-amount)
+func DisputeWonEntry(p DisputeParams) (EntryRequest, error) {
+	return buildSimplePairEntry(
+		p.DisputeID, p.PaymentID,
+		fmt.Sprintf("dispute:%s:won", p.DisputeID),
+		"dispute.updated", "dispute",
+		AccountWhopBalance, AccountDisputesHeld,
+		p.Amount, p.Source, p.WebhookID, p.OccurredAt, p.Metadata,
+	)
+}
+
+// DisputeLostEntry recognizes the permanent loss from disputes_held and
+// optionally records a processor dispute fee against whop_balance:
+//
+//	DR dispute_losses (+amount)
+//	CR disputes_held  (-amount)
+//	DR fees           (+fee, if > 0)
+//	CR whop_balance   (-fee, if > 0)
+func DisputeLostEntry(p DisputeParams) (EntryRequest, error) {
+	if p.DisputeID == "" {
+		return EntryRequest{}, fmt.Errorf("ledger: dispute id is required")
+	}
+	if p.PaymentID == "" {
+		return EntryRequest{}, fmt.Errorf("ledger: dispute payment id is required")
+	}
+	if p.Amount.Minor <= 0 {
+		return EntryRequest{}, fmt.Errorf("ledger: dispute amount must be positive (got %d)", p.Amount.Minor)
+	}
+	curr, err := money.NormalizeCurrency(p.Amount.Currency)
+	if err != nil {
+		return EntryRequest{}, err
+	}
+	lossDebit := money.Amount{Minor: p.Amount.Minor, Currency: curr}
+	heldCredit, err := lossDebit.Neg()
+	if err != nil {
+		return EntryRequest{}, err
+	}
+
+	postings := []PostingInput{
+		{Account: AccountDisputeLosses, Amount: lossDebit},
+		{Account: AccountDisputesHeld, Amount: heldCredit},
+	}
+
+	if p.DisputeFee.Minor != 0 {
+		if p.DisputeFee.Minor < 0 {
+			return EntryRequest{}, fmt.Errorf("ledger: dispute fee cannot be negative (got %d)", p.DisputeFee.Minor)
+		}
+		feeCurr, err := money.NormalizeCurrency(p.DisputeFee.Currency)
+		if err != nil {
+			return EntryRequest{}, err
+		}
+		if feeCurr != curr {
+			return EntryRequest{}, money.ErrCurrencyMismatch
+		}
+		feeDebit := money.Amount{Minor: p.DisputeFee.Minor, Currency: curr}
+		feeCredit, err := feeDebit.Neg()
+		if err != nil {
+			return EntryRequest{}, err
+		}
+		postings = append(postings,
+			PostingInput{Account: AccountFees, Amount: feeDebit},
+			PostingInput{Account: AccountWhopBalance, Amount: feeCredit},
+		)
+	}
+
+	req := EntryRequest{
+		IdempotencyKey: fmt.Sprintf("dispute:%s:lost", p.DisputeID),
+		EventType:      "dispute.updated",
+		EntityType:     "dispute",
+		EntityID:       p.DisputeID,
+		PaymentID:      p.PaymentID,
+		Source:         p.Source,
+		WebhookID:      p.WebhookID,
+		OccurredAt:     p.OccurredAt,
+		Metadata:       p.Metadata,
+		Postings:       postings,
+	}
+	if err := req.Validate(); err != nil {
+		return EntryRequest{}, err
+	}
+	return req, nil
+}
+
+func buildSimplePairEntry(
+	entityID, paymentID, idemKey, eventType, entityType string,
+	debitAcct, creditAcct AccountCode,
+	amount money.Amount,
+	source Source, webhookID string, occurredAt time.Time, metadata map[string]any,
+) (EntryRequest, error) {
+	if entityID == "" {
+		return EntryRequest{}, fmt.Errorf("ledger: %s id is required", entityType)
+	}
+	if amount.Minor <= 0 {
+		return EntryRequest{}, fmt.Errorf("ledger: %s amount must be positive (got %d)", entityType, amount.Minor)
+	}
+	curr, err := money.NormalizeCurrency(amount.Currency)
+	if err != nil {
+		return EntryRequest{}, err
+	}
+	debit := money.Amount{Minor: amount.Minor, Currency: curr}
+	credit, err := debit.Neg()
+	if err != nil {
+		return EntryRequest{}, err
+	}
+	req := EntryRequest{
+		IdempotencyKey: idemKey,
+		EventType:      eventType,
+		EntityType:     entityType,
+		EntityID:       entityID,
+		PaymentID:      paymentID,
+		Source:         source,
+		WebhookID:      webhookID,
+		OccurredAt:     occurredAt,
+		Metadata:       metadata,
+		Postings: []PostingInput{
+			{Account: debitAcct, Amount: debit},
+			{Account: creditAcct, Amount: credit},
+		},
+	}
+	if err := req.Validate(); err != nil {
+		return EntryRequest{}, err
+	}
+	return req, nil
+}
