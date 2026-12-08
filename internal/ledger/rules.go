@@ -299,3 +299,72 @@ func buildSimplePairEntry(
 	}
 	return req, nil
 }
+
+// PayoutParams describes a payout lifecycle settlement or reversal.
+type PayoutParams struct {
+	PayoutID   string
+	Amount     money.Amount
+	Source     Source
+	WebhookID  string
+	OccurredAt time.Time
+	Metadata   map[string]any
+}
+
+// PayoutPaidEntry moves funds from whop_balance to paid_out:
+//
+//	DR paid_out     (+amount)
+//	CR whop_balance (-amount)
+func PayoutPaidEntry(p PayoutParams) (EntryRequest, error) {
+	return buildSimplePairEntry(
+		p.PayoutID, "",
+		fmt.Sprintf("payout:%s:paid", p.PayoutID),
+		"payout.paid", "payout",
+		AccountPaidOut, AccountWhopBalance,
+		p.Amount, p.Source, p.WebhookID, p.OccurredAt, p.Metadata,
+	)
+}
+
+// PayoutReversedEntry returns a reversed bank payout back to whop_balance:
+//
+//	DR whop_balance (+amount)
+//	CR paid_out     (-amount)
+func PayoutReversedEntry(p PayoutParams) (EntryRequest, error) {
+	return buildSimplePairEntry(
+		p.PayoutID, "",
+		fmt.Sprintf("payout:%s:reversed", p.PayoutID),
+		"payout.reversed", "payout",
+		AccountWhopBalance, AccountPaidOut,
+		p.Amount, p.Source, p.WebhookID, p.OccurredAt, p.Metadata,
+	)
+}
+
+// TransferParams describes an internal Whop balance transfer.
+type TransferParams struct {
+	TransferID string
+	Amount     money.Amount
+	Inbound    bool
+	Source     Source
+	WebhookID  string
+	OccurredAt time.Time
+	Metadata   map[string]any
+}
+
+// TransferCompletedEntry posts an outbound or inbound balance transfer:
+//
+//	outbound: DR transfers_out (+amount), CR whop_balance (-amount)
+//	inbound:  DR whop_balance (+amount),  CR transfers_in (-amount)
+func TransferCompletedEntry(p TransferParams) (EntryRequest, error) {
+	debitAcct := AccountTransfersOut
+	creditAcct := AccountWhopBalance
+	if p.Inbound {
+		debitAcct = AccountWhopBalance
+		creditAcct = AccountTransfersIn
+	}
+	return buildSimplePairEntry(
+		p.TransferID, "",
+		fmt.Sprintf("transfer:%s:completed", p.TransferID),
+		"transfer.completed", "transfer",
+		debitAcct, creditAcct,
+		p.Amount, p.Source, p.WebhookID, p.OccurredAt, p.Metadata,
+	)
+}
