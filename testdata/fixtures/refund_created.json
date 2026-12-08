@@ -1,0 +1,17 @@
+{
+  "id": "msg_01JWHOPREF000001",
+  "type": "refund.created",
+  "api_version": "v1",
+  "api_version_date": "2026-08-14",
+  "timestamp": "2026-12-07T18:05:00Z",
+  "account_id": "biz_sandbox_001",
+  "data": {
+    "id": "ref_01JWHOP000001",
+    "object": "refund",
+    "payment_id": "pay_01JWHOP000001",
+    "status": "succeeded",
+    "amount": 15.0,
+    "currency": "usd",
+    "created_at": 1796666700
+  }
+}

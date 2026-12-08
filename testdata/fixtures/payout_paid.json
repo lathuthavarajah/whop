@@ -1,0 +1,16 @@
+{
+  "id": "msg_01JWHOPPO000001",
+  "type": "payout.paid",
+  "api_version": "v1",
+  "api_version_date": "2026-08-14",
+  "timestamp": "2026-12-07T18:30:00Z",
+  "account_id": "biz_sandbox_001",
+  "data": {
+    "id": "po_01JWHOP000001",
+    "object": "payout",
+    "status": "paid",
+    "amount": 33.25,
+    "currency": "usd",
+    "created_at": 1796668200
+  }
+}
