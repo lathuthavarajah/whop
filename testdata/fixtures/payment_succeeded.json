@@ -1,0 +1,18 @@
+{
+  "id": "msg_01JWHOPPAY000001",
+  "type": "payment.succeeded",
+  "api_version": "v1",
+  "api_version_date": "2026-08-14",
+  "timestamp": "2026-12-07T18:00:00Z",
+  "account_id": "biz_sandbox_001",
+  "data": {
+    "id": "pay_01JWHOP000001",
+    "object": "payment",
+    "status": "succeeded",
+    "amount": 50.0,
+    "fee": 1.75,
+    "currency": "usd",
+    "account_id": "biz_sandbox_001",
+    "created_at": 1796666400
+  }
+}

@@ -22,6 +22,8 @@ In progress (see [docs/roadmap.md](docs/roadmap.md)). Working so far:
 
 - `internal/money` — exact decimal parsing (`json.Number` to `int64` minor units), ISO currency exponents, checked arithmetic, roundtrip fuzz tests.
 - `pkg/whopwebhook` — standalone zero-dependency Whop Standard Webhooks verifier (`ws_` raw-byte HMAC-SHA256 and `whsec_` fallback), key rotation, replay window, and `net/http` middleware.
+- `internal/ledger` — Postgres 16 double-entry schema, deferred zero-sum and append-only triggers, idempotent `PostEntry` writer, derived balances, payment timelines, and posting rules for payments, partial refunds, disputes, payouts, and transfers.
+- `internal/receiver` — `POST /webhooks/whop` intake handler with signature verification, `raw_events` persistence, `webhook_id` deduplication, and atomic latency/ingest counters.
 
 ## Using `pkg/whopwebhook` standalone
 

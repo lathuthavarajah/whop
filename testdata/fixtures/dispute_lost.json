@@ -1,0 +1,18 @@
+{
+  "id": "msg_01JWHOPDSP000002",
+  "type": "dispute.updated",
+  "api_version": "v1",
+  "api_version_date": "2026-08-14",
+  "timestamp": "2026-12-07T18:20:00Z",
+  "account_id": "biz_sandbox_001",
+  "data": {
+    "id": "dsp_01JWHOP000001",
+    "object": "dispute",
+    "payment_id": "pay_01JWHOP000001",
+    "status": "lost",
+    "amount": 35.0,
+    "fee": 15.0,
+    "currency": "usd",
+    "created_at": 1796667600
+  }
+}
