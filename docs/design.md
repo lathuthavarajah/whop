@@ -50,6 +50,8 @@ The ledger is stored in Postgres 16 across `accounts`, `journal_entries`, and `p
 
 ## Chart of accounts and posting rules
 
+![double-entry account flows](assets/double-entry.svg)
+
 Accounts are scoped per currency (`usd`, `eur`, `gbp`, `jpy`, etc.). Debits are positive (`+`) and credits are negative (`-`), so every balanced entry sums to zero.
 
 | Event / transition | Debit (`+`) | Credit (`-`) | Idempotency key |
