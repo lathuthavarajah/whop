@@ -50,7 +50,8 @@ func AccountKind(code AccountCode) (string, bool) {
 	return "", false
 }
 
-// ensureAccountTx upserts a single (code, currency) account inside tx and returns its id.
+// ensureAccountTx returns the account id for (code, currency), avoiding write
+// locks on the hot path when the account already exists.
 func ensureAccountTx(ctx context.Context, tx pgx.Tx, code AccountCode, currency string) (int64, error) {
 	norm, err := money.NormalizeCurrency(currency)
 	if err != nil {
@@ -62,13 +63,28 @@ func ensureAccountTx(ctx context.Context, tx pgx.Tx, code AccountCode, currency 
 	}
 
 	var id int64
-	err = tx.QueryRow(ctx, `
+	err = tx.QueryRow(ctx,
+		`SELECT id FROM accounts WHERE code = $1 AND currency = $2`,
+		string(code), norm,
+	).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+
+	_, err = tx.Exec(ctx, `
 		INSERT INTO accounts (code, currency, kind)
 		VALUES ($1, $2, $3)
-		ON CONFLICT (code, currency) DO UPDATE SET kind = EXCLUDED.kind
-		RETURNING id`, string(code), norm, kind).Scan(&id)
+		ON CONFLICT (code, currency) DO NOTHING`,
+		string(code), norm, kind,
+	)
 	if err != nil {
 		return 0, fmt.Errorf("ledger: ensure account %s/%s: %w", code, norm, err)
+	}
+	if err := tx.QueryRow(ctx,
+		`SELECT id FROM accounts WHERE code = $1 AND currency = $2`,
+		string(code), norm,
+	).Scan(&id); err != nil {
+		return 0, fmt.Errorf("ledger: select account %s/%s: %w", code, norm, err)
 	}
 	return id, nil
 }
