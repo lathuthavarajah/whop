@@ -3,6 +3,9 @@ package ledger
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -121,5 +124,74 @@ func TestStorePostEntryIdempotentAndMultiCurrency(t *testing.T) {
 	}
 	if !inv.Balanced || inv.EntryCount != 2 || inv.PostingCount != 6 || inv.UnbalancedEntries != 0 {
 		t.Fatalf("unexpected invariant report: %+v", inv)
+	}
+}
+
+func TestStorePostEntryConcurrentRace(t *testing.T) {
+	pool := openTestPool(t)
+	store := NewStore(pool)
+	ctx := context.Background()
+
+	const workers = 50
+	start := make(chan struct{})
+	var created atomic.Int64
+	var skipped atomic.Int64
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+
+	amtNet, _ := money.New(4850, "USD")
+	amtFee, _ := money.New(150, "USD")
+	amtGross, _ := money.New(-5000, "USD")
+
+	// 50 goroutines race to post the exact same semantic idempotency_key.
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			res, err := store.PostEntry(ctx, EntryRequest{
+				IdempotencyKey: "payment:pay_race_same:succeeded",
+				EventType:      "payment.succeeded",
+				EntityType:     "payment",
+				EntityID:       "pay_race_same",
+				PaymentID:      "pay_race_same",
+				Source:         SourceWebhook,
+				WebhookID:      fmt.Sprintf("msg_race_%d", idx),
+				OccurredAt:     time.Now().UTC(),
+				Postings: []PostingInput{
+					{Account: AccountWhopBalance, Amount: amtNet},
+					{Account: AccountFees, Amount: amtFee},
+					{Account: AccountGrossSales, Amount: amtGross},
+				},
+			})
+			if err != nil {
+				errs <- err
+				return
+			}
+			if res.AlreadyPosted {
+				skipped.Add(1)
+			} else {
+				created.Add(1)
+			}
+		}(i)
+	}
+
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Fatalf("concurrent PostEntry error: %v", err)
+	}
+	if created.Load() != 1 || skipped.Load() != workers-1 {
+		t.Fatalf("created=%d skipped=%d, want created=1 skipped=%d", created.Load(), skipped.Load(), workers-1)
+	}
+
+	bal, err := store.BalanceByCode(ctx, AccountWhopBalance, "USD")
+	if err != nil {
+		t.Fatalf("BalanceByCode failed: %v", err)
+	}
+	if bal.Minor != 4850 {
+		t.Fatalf("whop_balance = %d, want 4850 (zero double-counting)", bal.Minor)
 	}
 }
