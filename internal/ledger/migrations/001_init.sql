@@ -132,3 +132,86 @@ CREATE TRIGGER trg_postings_append_only
     BEFORE UPDATE OR DELETE ON postings
     FOR EACH ROW
     EXECUTE FUNCTION reject_ledger_mutation();
+
+-- Transport-layer webhook persistence (Layer 1 idempotency on webhook_id).
+CREATE TABLE IF NOT EXISTS raw_events (
+    id                 BIGSERIAL PRIMARY KEY,
+    webhook_id         TEXT NOT NULL UNIQUE,
+    event_type         TEXT NOT NULL,
+    api_version_date   TEXT NOT NULL DEFAULT '',
+    account_id         TEXT NOT NULL DEFAULT '',
+    entity_id          TEXT NOT NULL DEFAULT '',
+    webhook_timestamp  TIMESTAMPTZ NOT NULL,
+    received_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    payload            JSONB NOT NULL,
+    status             TEXT NOT NULL DEFAULT 'pending'
+                       CHECK (status IN ('pending', 'applied', 'parked', 'superseded_by_reconciler', 'ignored', 'failed')),
+    applied_at         TIMESTAMPTZ,
+    error_message      TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_raw_events_pending ON raw_events (id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_raw_events_received_at ON raw_events (received_at DESC);
+
+-- Child events that arrived before their parent payment succeeded.
+CREATE TABLE IF NOT EXISTS parked_events (
+    id            BIGSERIAL PRIMARY KEY,
+    raw_event_id  BIGINT NOT NULL UNIQUE REFERENCES raw_events (id) ON DELETE CASCADE,
+    parent_id     TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    parked_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    unparked_at   TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_parked_events_parent_open ON parked_events (parent_id) WHERE unparked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_parked_events_parked_at ON parked_events (parked_at) WHERE unparked_at IS NULL;
+
+-- Current known lifecycle state per Whop entity (payment, refund, dispute, payout, transfer).
+CREATE TABLE IF NOT EXISTS entity_states (
+    entity_type     TEXT NOT NULL,
+    entity_id       TEXT NOT NULL,
+    parent_id       TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL,
+    currency        CHAR(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    amount_minor    BIGINT NOT NULL,
+    fee_minor       BIGINT NOT NULL DEFAULT 0,
+    last_source     TEXT NOT NULL CHECK (last_source IN ('webhook', 'reconciler', 'replay', 'backfill')),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (entity_type, entity_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_entity_states_parent ON entity_states (parent_id) WHERE parent_id <> '';
+
+-- Periodic reconciliation sweep audit log.
+CREATE TABLE IF NOT EXISTS reconcile_runs (
+    id                 BIGSERIAL PRIMARY KEY,
+    started_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at        TIMESTAMPTZ,
+    watermark_from     TIMESTAMPTZ,
+    watermark_to       TIMESTAMPTZ,
+    entities_checked   INT NOT NULL DEFAULT 0,
+    repairs_posted     INT NOT NULL DEFAULT 0,
+    incidents_opened   INT NOT NULL DEFAULT 0,
+    orphans_fetched    INT NOT NULL DEFAULT 0,
+    status             TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'ok', 'failed')),
+    error_message      TEXT NOT NULL DEFAULT ''
+);
+
+-- Quarantined drift incidents (immutable amount mismatches or unresolved anomalies) + dispute alerts.
+CREATE TABLE IF NOT EXISTS drift_incidents (
+    id                 BIGSERIAL PRIMARY KEY,
+    kind               TEXT NOT NULL CHECK (kind IN ('amount_mismatch', 'currency_mismatch', 'dispute_alert', 'orphan_timeout')),
+    severity           TEXT NOT NULL CHECK (severity IN ('warning', 'critical')),
+    entity_type        TEXT NOT NULL,
+    entity_id          TEXT NOT NULL,
+    idempotency_key    TEXT NOT NULL DEFAULT '',
+    ledger_minor       BIGINT,
+    api_minor          BIGINT,
+    currency           CHAR(3),
+    details            JSONB NOT NULL DEFAULT '{}'::jsonb,
+    resolved           BOOLEAN NOT NULL DEFAULT FALSE,
+    detected_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    resolved_at        TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_drift_incidents_open ON drift_incidents (detected_at DESC) WHERE NOT resolved;
