@@ -24,6 +24,9 @@ In progress (see [docs/roadmap.md](docs/roadmap.md)). Working so far:
 - `pkg/whopwebhook` — standalone zero-dependency Whop Standard Webhooks verifier (`ws_` raw-byte HMAC-SHA256 and `whsec_` fallback), key rotation, replay window, and `net/http` middleware.
 - `internal/ledger` — Postgres 16 double-entry schema, deferred zero-sum and append-only triggers, idempotent `PostEntry` writer, derived balances, payment timelines, and posting rules for payments, partial refunds, disputes, payouts, and transfers.
 - `internal/receiver` — `POST /webhooks/whop` intake handler with signature verification, `raw_events` persistence, `webhook_id` deduplication, and atomic latency/ingest counters.
+- `internal/applier` — `FOR UPDATE SKIP LOCKED` worker, per-entity state machine, out-of-order `parked_events` with automatic parent-triggered unparking, `superseded_by_reconciler` detection, and idempotent `ReplaySince`.
+- `internal/whopclient` — Whop v1 REST client pinned to `Api-Version-Date: 2026-12-08-4` (with cursor pagination, backoff retries, and live sandbox smoke test) plus a deterministic in-memory simulator.
+- `internal/reconciler` — periodic/on-demand API sweep, missing-event auto-repair, stale-orphan rescue, immutable amount-mismatch quarantine, and property-based chaos convergence tests.
 
 ## Using `pkg/whopwebhook` standalone
 
