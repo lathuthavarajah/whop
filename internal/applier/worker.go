@@ -57,6 +57,8 @@ func NewWorker(cfg Config) (*Worker, error) {
 		logger:       l,
 		pollInterval: interval,
 		nudgeCh:      make(chan struct{}, 1),
+		parkHook:     parkEventTx,
+		unparkHook:   UnparkByParentTx,
 	}, nil
 }
 
