@@ -69,6 +69,8 @@ Non-posting lifecycle states (`payment.pending`, `payment.requires_action`, `pay
 
 ## Out-of-order events and parking
 
+![applier state machine and out-of-order parking](assets/state-machine.svg)
+
 A `refund.created` or `dispute.created` event can arrive before `payment.succeeded`. Applying it naively fails referential checks or creates broken payment timelines.
 
 Instead, events are applied through a per-entity state machine:

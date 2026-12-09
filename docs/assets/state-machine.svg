@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 360" width="940" height="360" role="img" aria-label="whop-ledger event applier state machine">
+  <defs>
+    <style>
+      .canvas { fill: #ffffff; }
+      .node { fill: #ffffff; stroke: #d4d4d8; stroke-width: 1.25; }
+      .node-core { fill: #f8fafc; stroke: #18181b; stroke-width: 1.5; }
+      .node-park { fill: #fafafa; stroke: #71717a; stroke-width: 1.25; stroke-dasharray: 4 3; }
+      .lbl { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 600; fill: #71717a; letter-spacing: 0.05em; }
+      .h1 { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 600; fill: #18181b; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #52525b; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #52525b; }
+      .tag { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10.5px; fill: #52525b; }
+      .edge { stroke: #3f3f46; stroke-width: 1.3; fill: none; }
+      .edge-dash { stroke: #71717a; stroke-width: 1.2; stroke-dasharray: 4 3; fill: none; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#3f3f46"/>
+    </marker>
+    <marker id="arr-m" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#71717a"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="0" y="0" width="940" height="360" rx="8" stroke="#e4e4e7" stroke-width="1"/>
+  <text class="lbl" x="28" y="34">APPLIER STATE MACHINE, OUT-OF-ORDER PARKING, AND SUPERSEDED LATE WEBHOOKS</text>
+
+  <!-- Step 1: raw_events pending -->
+  <rect class="node" x="28" y="84" width="170" height="72" rx="5"/>
+  <text class="h1" x="42" y="110">raw_events</text>
+  <text class="mono" x="42" y="129">status = pending</text>
+  <text class="mono" x="42" y="145">FOR UPDATE SKIP LOCKED</text>
+
+  <!-- Step 2: Parent readiness check -->
+  <rect class="node-core" x="248" y="84" width="188" height="72" rx="5"/>
+  <text class="h1" x="262" y="110">State machine check</text>
+  <text class="sub" x="262" y="129">child event (refund/dispute)?</text>
+  <text class="sub" x="262" y="145">parent payment succeeded?</text>
+
+  <!-- Step 3a: PostEntryTx (top right) -->
+  <rect class="node-core" x="500" y="64" width="194" height="72" rx="5"/>
+  <text class="h1" x="514" y="90">PostEntryTx</text>
+  <text class="mono" x="514" y="109">ON CONFLICT idempotency_key</text>
+  <text class="sub" x="514" y="125">zero-sum commit + unpark</text>
+
+  <!-- Step 4a: applied -->
+  <rect class="node" x="748" y="54" width="164" height="54" rx="5"/>
+  <text class="h1" x="762" y="77">applied</text>
+  <text class="sub" x="762" y="95">journal entry created</text>
+
+  <!-- Step 4b: superseded_by_reconciler -->
+  <rect class="node" x="748" y="130" width="164" height="58" rx="5"/>
+  <text class="h1" x="762" y="153">superseded</text>
+  <text class="mono" x="762" y="171">already repaired (0 dup)</text>
+
+  <!-- Step 3b: parked_events (bottom center) -->
+  <rect class="node-park" x="248" y="238" width="188" height="76" rx="5"/>
+  <text class="h1" x="262" y="264">parked_events</text>
+  <text class="mono" x="262" y="283">status = parked</text>
+  <text class="sub" x="262" y="300">waits on parent payment_id</text>
+
+  <!-- Step 3c: Orphan escalation (bottom right) -->
+  <rect class="node" x="500" y="238" width="234" height="76" rx="5"/>
+  <text class="h1" x="514" y="264">Reconciler orphan fetch</text>
+  <text class="sub" x="514" y="283">parked &gt; 10m without parent</text>
+  <text class="mono" x="514" y="300">GET /payments/{id} + unpark</text>
+
+  <!-- Arrows -->
+  <line class="edge" x1="198" y1="120" x2="246" y2="120" marker-end="url(#arr)"/>
+  <line class="edge" x1="436" y1="100" x2="498" y2="100" marker-end="url(#arr)"/>
+  <text class="tag" x="467" y="92" text-anchor="middle">ready</text>
+
+  <!-- PostEntryTx -> applied / superseded -->
+  <path class="edge" d="M 694 84 L 746 84" marker-end="url(#arr)"/>
+  <text class="tag" x="720" y="76" text-anchor="middle">new</text>
+
+  <path class="edge-dash" d="M 694 118 L 720 118 L 720 158 L 746 158" marker-end="url(#arr-m)"/>
+  <text class="tag" x="720" y="140" text-anchor="end">conflict</text>
+
+  <!-- State machine -> parked -->
+  <line class="edge" x1="342" y1="156" x2="342" y2="236" marker-end="url(#arr)"/>
+  <text class="tag" x="350" y="200">parent missing</text>
+
+  <!-- parked -> pending (unpark loop) -->
+  <path class="edge-dash" d="M 248 276 L 113 276 L 113 158" marker-end="url(#arr-m)"/>
+  <text class="tag" x="180" y="268" text-anchor="middle">parent commits → requeue</text>
+
+  <!-- parked -> reconciler orphan escalation -->
+  <line class="edge-dash" x1="436" y1="276" x2="498" y2="276" marker-end="url(#arr-m)"/>
+  <text class="tag" x="467" y="268" text-anchor="middle">&gt;10m</text>
+</svg>
