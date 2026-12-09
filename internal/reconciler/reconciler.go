@@ -459,3 +459,94 @@ func upsertPaidStateTx(ctx context.Context, tx pgx.Tx, paymentID, currency strin
 	)
 	return err
 }
+
+// RescueOrphans looks up any parent payments whose child events have been parked
+// longer than r.orphanAge, fetches each payment directly via GetPayment, repairs
+// it if settled, and unparks its children immediately.
+func (r *Reconciler) RescueOrphans(ctx context.Context) (int, error) {
+	if r.applier == nil {
+		return 0, nil
+	}
+	parentIDs, err := r.applier.ListStaleParkedParents(ctx, r.orphanAge)
+	if err != nil {
+		return 0, err
+	}
+
+	rescued := 0
+	for _, pid := range parentIDs {
+		p, err := r.client.GetPayment(ctx, pid)
+		if err != nil {
+			r.logger.Warn("reconciler orphan fetch failed", "payment_id", pid, "err", err)
+			continue
+		}
+		if p.Status != "succeeded" && p.Status != "completed" {
+			continue
+		}
+		req, err := ledger.PaymentSucceededEntry(ledger.PaymentSucceededParams{
+			PaymentID:  p.ID,
+			Gross:      p.Amount,
+			Fee:        p.Fee,
+			Source:     ledger.SourceReconciler,
+			OccurredAt: p.CreatedAt,
+			Metadata:   map[string]any{"orphan_rescue": true},
+		})
+		if err != nil {
+			return rescued, err
+		}
+		repaired, _, err := r.reconcileEntry(ctx, req, p.Amount.Minor, p.Amount.Currency, true)
+		if err != nil {
+			return rescued, err
+		}
+		if repaired {
+			rescued++
+		}
+	}
+	return rescued, nil
+}
+
+// ReconcileOnce runs a standard reconciliation sweep over the configured lookback
+// window plus stale-orphan escalation.
+func (r *Reconciler) ReconcileOnce(ctx context.Context) (RunSummary, error) {
+	orphans, err := r.RescueOrphans(ctx)
+	if err != nil {
+		return RunSummary{}, err
+	}
+	since := time.Now().UTC().Add(-r.lookback)
+	sum, err := r.ReconcileSince(ctx, since, ledger.SourceReconciler)
+	sum.OrphansFetched = orphans
+	if orphans > 0 && err == nil {
+		_, _ = r.pool.Exec(ctx, `UPDATE reconcile_runs SET orphans_fetched = $2 WHERE id = $1`, sum.RunID, orphans)
+	}
+	return sum, err
+}
+
+// Backfill imports all historical Whop resources starting from since (zero time = all history).
+func (r *Reconciler) Backfill(ctx context.Context, since time.Time) (RunSummary, error) {
+	return r.ReconcileSince(ctx, since, ledger.SourceBackfill)
+}
+
+// Run executes ReconcileOnce on r.interval until ctx is canceled.
+func (r *Reconciler) Run(ctx context.Context) error {
+	ticker := time.NewTicker(r.interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			sum, err := r.ReconcileOnce(ctx)
+			if err != nil && !errors.Is(err, context.Canceled) {
+				r.logger.Error("scheduled reconcile failed", "err", err)
+				continue
+			}
+			r.logger.Info("reconcile sweep finished",
+				"run_id", sum.RunID,
+				"checked", sum.EntitiesChecked,
+				"repairs", sum.RepairsPosted,
+				"incidents", sum.IncidentsOpened,
+				"orphans", sum.OrphansFetched,
+			)
+		}
+	}
+}
