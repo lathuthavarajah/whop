@@ -65,7 +65,7 @@ func New(cfg Config) (*Reconciler, error) {
 		lookback = 24 * time.Hour
 	}
 	orphanAge := cfg.OrphanAge
-	if orphanAge <= 0 {
+	if orphanAge == 0 {
 		orphanAge = 10 * time.Minute
 	}
 	return &Reconciler{
