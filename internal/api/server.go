@@ -82,6 +82,8 @@ func (s *Server) registerRoutes(staticFS http.Handler) {
 	s.mux.HandleFunc("GET /api/v1/drift", s.handleDrift)
 	s.mux.HandleFunc("POST /api/v1/reconcile", s.handleReconcileTrigger)
 	s.mux.HandleFunc("GET /api/v1/export.csv", s.handleExportCSV)
+	s.mux.HandleFunc("GET /api/v1/telemetry", s.handleTelemetry)
+	s.mux.HandleFunc("GET /metrics", s.handlePrometheusMetrics)
 
 	for _, fn := range s.extraHooks {
 		fn(s.mux)
