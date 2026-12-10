@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>whop-ledger — double-entry ledger &amp; reconciler</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-name">whop-ledger</span>
+        <span class="brand-sep">/</span>
+        <span class="brand-sub">double-entry ledger &amp; webhook reconciler</span>
+      </div>
+      <div class="topbar-actions">
+        <span id="invariant-pill" class="pill pill-neutral">checking invariants...</span>
+        <button id="btn-reconcile" class="btn btn-secondary">Run reconciler</button>
+        <a href="/api/v1/export.csv" class="btn btn-secondary">Export CSV</a>
+        <a href="/metrics" target="_blank" class="btn btn-ghost">/metrics</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Interactive Chaos Sandbox Lab -->
+    <section class="card">
+      <div class="section-head">
+        <div>
+          <h2>Chaos Sandbox Lab</h2>
+          <p class="muted">Fire real <code>ws_</code>-signed webhooks through <code>POST /webhooks/whop</code> into Postgres 16 and verify recovery.</p>
+        </div>
+        <button id="btn-reset" class="btn btn-ghost">Reset ledger</button>
+      </div>
+      <div class="chaos-grid">
+        <button class="chaos-btn" data-scenario="duplicate_storm">
+          <span class="chaos-title">10x Duplicate Storm</span>
+          <span class="chaos-desc">100 signed deliveries (10 payments x 10x dups) &rarr; 0 double-counting</span>
+        </button>
+        <button class="chaos-btn" data-scenario="dropped_refund">
+          <span class="chaos-title">Dropped Refund + Reconcile</span>
+          <span class="chaos-desc">Drops refund.created webhook &rarr; reconciler repairs in 1 pass</span>
+        </button>
+        <button class="chaos-btn" data-scenario="out_of_order">
+          <span class="chaos-title">Out-of-Order Delivery</span>
+          <span class="chaos-desc">Refund lands before payment &rarr; parks &rarr; auto-unparks on parent commit</span>
+        </button>
+        <button class="chaos-btn" data-scenario="late_after_reconcile">
+          <span class="chaos-title">Late Webhook After Repair</span>
+          <span class="chaos-desc">Reconciler repairs first &rarr; delayed webhook marked superseded (0 dup)</span>
+        </button>
+        <button class="chaos-btn" data-scenario="dispute_after_payout">
+          <span class="chaos-title">Dispute After Payout</span>
+          <span class="chaos-desc">Chargeback after bank payout &rarr; surfaces negative balance exposure</span>
+        </button>
+      </div>
+      <div id="chaos-output" class="chaos-log hidden"></div>
+    </section>
+
+    <!-- Derived Balances -->
+    <section class="card">
+      <div class="section-head">
+        <div>
+          <h2>Derived Account Balances</h2>
+          <p class="muted">Computed directly from append-only <code>postings</code> (integer minor units, zero mutable totals).</p>
+        </div>
+        <select id="currency-select" class="select">
+          <option value="">All currencies</option>
+          <option value="USD">USD</option>
+          <option value="EUR">EUR</option>
+          <option value="JPY">JPY</option>
+        </select>
+      </div>
+      <div id="balances-grid" class="balances-grid"></div>
+    </section>
+
+    <!-- Telemetry Strip -->
+    <section class="card telemetry-card">
+      <div class="telemetry-row" id="telemetry-strip"></div>
+    </section>
+
+    <!-- Two-column detail: Journal Entries + Drift/Webhooks -->
+    <div class="two-col">
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Journal Entries</h2>
+            <p class="muted">Click any payment ID to inspect its chronological T-account timeline.</p>
+          </div>
+          <span id="entry-count" class="muted mono">0 entries</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Payment</th>
+                <th>Source</th>
+                <th>Postings (DR + / CR -)</th>
+              </tr>
+            </thead>
+            <tbody id="entries-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <div>
+            <h2>Drift &amp; Webhook Audit</h2>
+            <p class="muted">Reconciliation sweeps, open alerts/quarantines, and transport status.</p>
+          </div>
+          <span id="drift-summary" class="muted mono">0 open</span>
+        </div>
+
+        <h3 class="subhead">Open Incidents &amp; Dispute Alerts</h3>
+        <div id="incidents-list" class="stack"></div>
+
+        <h3 class="subhead">Recent Webhooks</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Webhook ID</th>
+                <th>Type</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="webhooks-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- Payment Timeline Modal / Drawer -->
+    <section id="timeline-card" class="card hidden">
+      <div class="section-head">
+        <div>
+          <h2>Payment Timeline: <span id="timeline-pid" class="mono"></span></h2>
+          <p class="muted">Chronological double-entry audit trail across webhook and reconciler sources.</p>
+        </div>
+        <button id="btn-close-timeline" class="btn btn-ghost">Close</button>
+      </div>
+      <div id="timeline-body" class="stack"></div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
