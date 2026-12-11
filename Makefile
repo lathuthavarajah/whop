@@ -1,4 +1,4 @@
-.PHONY: build test race vet
+.PHONY: build test race vet snapshot
 
 build:
 	go build -trimpath -o bin/ ./cmd/whop-ledger
@@ -11,3 +11,6 @@ race:
 
 vet:
 	go vet ./...
+
+snapshot:
+	goreleaser release --snapshot --clean
