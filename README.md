@@ -28,7 +28,8 @@ In progress (see [docs/roadmap.md](docs/roadmap.md)). Working so far:
 - `internal/whopclient` — Whop v1 REST client pinned to `Api-Version-Date: 2026-12-08-4` (with cursor pagination, backoff retries, and live sandbox smoke test) plus a deterministic in-memory simulator.
 - `internal/reconciler` — periodic/on-demand API sweep, missing-event auto-repair, stale-orphan rescue, immutable amount-mismatch quarantine, and property-based chaos convergence tests.
 - `internal/api` & `web/` — REST Read API (`/balances`, `/entries`, `/timeline/{id}`, `/drift`, `/invariants`, `/export.csv`, `/metrics`, OpenAPI spec) and embedded seller dashboard with an interactive Chaos Sandbox Lab.
-- `internal/chaos` & `cmd/whop-ledger` — signed fault scenarios, HTTP chaos proxy, concurrent load benchmark, and single-binary CLI (`serve`, `reconcile`, `replay`, `backfill`, `export`, `chaos`, `bench`).
+- `internal/chaos` & `cmd/whop-ledger` — signed fault scenarios, HTTP chaos proxy, concurrent load benchmark, and single-binary CLI (`serve`, `reconcile`, `replay`, `backfill`, `export`, `chaos`, `bench`, `mcp`).
+- `internal/mcpserver` — read-only stdio MCP server exposing `explain_balance`, `inspect_payment`, `drift_report`, and `check_invariants` to coding agents.
 
 ## Using `pkg/whopwebhook` standalone
 
