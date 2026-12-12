@@ -48,14 +48,53 @@ if err := verifier.Verify(rawBody, r.Header); err != nil {
 }
 ```
 
-## Local dev
+## Quickstart
 
-Requires Go 1.24+ and PostgreSQL 16:
+Run with Docker Compose (Postgres 16 + `whop-ledger` with the embedded dashboard and Chaos Sandbox Lab on `http://localhost:8080`):
+
+```sh
+docker compose up --build
+```
+
+Or run directly against a local PostgreSQL 16 database:
 
 ```sh
 createdb whop_ledger
 createdb whop_ledger_test
 export DATABASE_URL="postgres://localhost:5432/whop_ledger?sslmode=disable"
+make build
+./bin/whop-ledger serve --seed-demo
+```
+
+Open `http://localhost:8080` to inspect derived balances, run the five signed Chaos Lab scenarios (`duplicate_storm`, `dropped_refund`, `out_of_order`, `late_after_reconcile`, `dispute_after_payout`), click through payment timelines, export balanced CSVs, or view `/metrics`.
+
+To connect to a live Whop Sandbox account instead of the simulator, copy `.env.example` to `.env`, set `WHOP_API_KEY`, `WHOP_ACCOUNT_ID`, `WHOP_WEBHOOK_SECRET`, and `ENABLE_CHAOS_LAB=false`.
+
+### MCP server
+
+`whop-ledger mcp` exposes four read-only tools (`explain_balance`, `inspect_payment`, `drift_report`, `check_invariants`) over stdio for coding agents:
+
+```json
+{
+  "mcpServers": {
+    "whop-ledger": {
+      "command": "whop-ledger",
+      "args": ["mcp"],
+      "env": {
+        "DATABASE_URL": "postgres://localhost:5432/whop_ledger?sslmode=disable"
+      }
+    }
+  }
+}
+```
+
+### Deploy on Render + Neon
+
+`render.yaml` deploys the single Dockerized Go binary on Render's free web tier. Point `DATABASE_URL` at a free Neon Postgres 16 database (or Render Postgres) with `SEED_DEMO=true` and `ENABLE_CHAOS_LAB=true`.
+
+### Tests
+
+```sh
 make vet race
 ```
 
