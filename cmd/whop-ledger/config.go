@@ -27,6 +27,7 @@ type runtimeConfig struct {
 	WhopAPIVersion    string
 	ReconcileInterval time.Duration
 	EnableChaosLab    bool
+	SeedDemo          bool
 }
 
 func loadConfig() runtimeConfig {
@@ -45,6 +46,7 @@ func loadConfig() runtimeConfig {
 		}
 	}
 	chaosFlag := strings.ToLower(envOr("ENABLE_CHAOS_LAB", "true"))
+	seedFlag := strings.ToLower(envOr("SEED_DEMO", "false"))
 	return runtimeConfig{
 		DatabaseURL:       envOr("DATABASE_URL", "postgres://localhost:5432/whop_ledger?sslmode=disable"),
 		Addr:              addr,
@@ -55,6 +57,7 @@ func loadConfig() runtimeConfig {
 		WhopAPIVersion:    envOr("WHOP_API_VERSION_DATE", whopclient.DefaultAPIVersionDate),
 		ReconcileInterval: interval,
 		EnableChaosLab:    chaosFlag != "false" && chaosFlag != "0",
+		SeedDemo:          seedFlag == "true" || seedFlag == "1",
 	}
 }
 

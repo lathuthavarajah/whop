@@ -21,6 +21,7 @@ func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.StringVar(&cfg.Addr, "addr", cfg.Addr, "HTTP listen address")
 	fs.BoolVar(&cfg.EnableChaosLab, "chaos-lab", cfg.EnableChaosLab, "enable interactive chaos sandbox endpoints")
+	fs.BoolVar(&cfg.SeedDemo, "seed-demo", cfg.SeedDemo, "seed initial demo scenarios when ledger starts empty")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -33,6 +34,16 @@ func runServe(args []string) error {
 		return err
 	}
 	defer stack.closeFn()
+
+	if cfg.SeedDemo && stack.chaos != nil {
+		if inv, err := stack.ledger.CheckInvariants(ctx); err == nil && inv.EntryCount == 0 {
+			for _, sc := range []string{"dropped_refund", "late_after_reconcile"} {
+				if _, err := stack.chaos.RunScenario(ctx, sc); err != nil {
+					stack.logger.Warn("demo seed scenario failed", "scenario", sc, "err", err)
+				}
+			}
+		}
+	}
 
 	var staticFS http.Handler
 	if dashboardHandlerHook != nil {
