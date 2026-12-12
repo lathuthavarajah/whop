@@ -111,3 +111,17 @@ Rather than splitting the seller dashboard into a separate Next.js service with 
 ### Derived balances instead of mutable balance columns
 
 Maintaining a `current_balance` column updated alongside every posting introduces row-level lock contention on hot merchant accounts and allows balance drift if any code path forgets an update. Computing balances from indexed `postings` guarantees that reported balances always equal the immutable journal history.
+
+## Live Whop Sandbox notes
+
+Testing against `https://sandbox-api.whop.com/api/v1` with `Api-Version-Date: 2026-12-08-4` surfaced two contract details built directly into `internal/whopclient`:
+
+- `GET /payouts` returns `400 bad_request` (`account_id or user_id is required`) even when authenticated with a company API key unless `account_id=<biz_...>` is supplied explicitly.
+- `page_info.total_count`, `start_cursor`, and `end_cursor` can be JSON `null`, so cursor pagination treats them as nullable pointers.
+
+## Measured performance (validating the no-Redis trade-off)
+
+Running `whop-ledger bench` against local PostgreSQL 16.16 (Apple Silicon, real `ws_` HMAC-SHA256 verification, `INSERT INTO raw_events ... ON CONFLICT (webhook_id) DO NOTHING`):
+
+- 2,000 webhooks (200 payments × 10× duplicates, 16 workers): **45,445 req/s**, **0.26 ms p50 / 0.92 ms p99**, **0 double-counted**.
+- 2,500 webhooks (500 payments × 5× duplicates, 20 workers): **43,776 req/s**, **0.33 ms p50 / 1.44 ms p99**, **305 ms** single-worker ACID journal drain (~1,639 balanced entries/s), **0 double-counted**.
