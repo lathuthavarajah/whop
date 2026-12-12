@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: whop-ledger
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: WHOP_WEBHOOK_SECRET
+        value: ws_render_sandbox_demo_secret
+      - key: ENABLE_CHAOS_LAB
+        value: "true"
+      - key: SEED_DEMO
+        value: "true"
+      - key: RECONCILE_INTERVAL
+        value: 5m
