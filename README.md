@@ -18,9 +18,17 @@ See [docs/design.md](docs/design.md) for the full design and trade-offs (includi
 
 ## Status
 
-In progress (see [docs/roadmap.md](docs/roadmap.md)). Working so far:
+v0.1.0. Everything in [docs/design.md](docs/design.md) is implemented and verified against PostgreSQL 16 and Whop's sandbox API (`sandbox-api.whop.com/api/v1`). See [docs/roadmap.md](docs/roadmap.md) for how it was built.
 
-- `internal/money` — exact decimal parsing (`json.Number` to `int64` minor units), ISO currency exponents, checked arithmetic, roundtrip fuzz tests.
+Download a binary from the [latest release](https://github.com/lathuthavarajah/whop/releases/latest) or install with Go:
+
+```sh
+go install github.com/lathuthavarajah/whop/cmd/whop-ledger@latest
+```
+
+Included packages:
+
+- `internal/money` — exact decimal parsing (`json.Number` to `int64` minor units), ISO currency exponents, checked arithmetic, roundtrip fuzz tests, and AST static check blocking `float32`/`float64` across the money write path.
 - `pkg/whopwebhook` — standalone zero-dependency Whop Standard Webhooks verifier (`ws_` raw-byte HMAC-SHA256 and `whsec_` fallback), key rotation, replay window, and `net/http` middleware.
 - `internal/ledger` — Postgres 16 double-entry schema, deferred zero-sum and append-only triggers, idempotent `PostEntry` writer, derived balances, payment timelines, and posting rules for payments, partial refunds, disputes, payouts, and transfers.
 - `internal/receiver` — `POST /webhooks/whop` intake handler with signature verification, `raw_events` persistence, `webhook_id` deduplication, and atomic latency/ingest counters.
