@@ -59,6 +59,22 @@ export DATABASE_URL="postgres://localhost:5432/whop_ledger?sslmode=disable"
 make vet race
 ```
 
+## Benchmarks
+
+Measured locally with `whop-ledger bench` against PostgreSQL 16.16 on Apple Silicon (in-process HTTP handler with real `ws_` HMAC-SHA256 verification and Postgres `ON CONFLICT (webhook_id)` persistence, no Redis):
+
+| Workload | Concurrency | Throughput | Ingest p50 / p99 | Ledger drain | Double-counted | Balanced |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| 200 payments x 10x duplicates (2,000 reqs) | 16 | 45,445 req/s | 0.26 ms / 0.92 ms | 115 ms (200 entries) | 0 | true |
+| 500 payments x 5x duplicates (2,500 reqs) | 20 | 43,776 req/s | 0.33 ms / 1.44 ms | 305 ms (500 entries) | 0 | true |
+
+Reproduce locally:
+
+```sh
+DATABASE_URL="postgres://localhost:5432/whop_ledger_test?sslmode=disable" \
+  whop-ledger bench -payments 200 -duplicates 10 -concurrency 16 2>/dev/null
+```
+
 ## License
 
 MIT
