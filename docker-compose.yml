@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: whop
+      POSTGRES_PASSWORD: whop_dev_password
+      POSTGRES_DB: whop_ledger
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U whop -d whop_ledger"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  whop-ledger:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://whop:whop_dev_password@postgres:5432/whop_ledger?sslmode=disable
+      ADDR: ":8080"
+      WHOP_WEBHOOK_SECRET: ${WHOP_WEBHOOK_SECRET:-ws_sandbox_local_dev_secret}
+      WHOP_API_KEY: ${WHOP_API_KEY:-}
+      WHOP_ACCOUNT_ID: ${WHOP_ACCOUNT_ID:-}
+      WHOP_API_BASE_URL: ${WHOP_API_BASE_URL:-https://sandbox-api.whop.com/api/v1}
+      ENABLE_CHAOS_LAB: ${ENABLE_CHAOS_LAB:-true}
+      SEED_DEMO: ${SEED_DEMO:-true}
+    ports:
+      - "8080:8080"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["observability"]
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - whop-ledger
