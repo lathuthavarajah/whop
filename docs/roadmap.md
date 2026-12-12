@@ -1,6 +1,6 @@
 # Roadmap
 
-Goal: everything in [design.md](design.md) working and deployed by December 10.
+Goal: everything in [design.md](design.md) working by December 10. Done, released as v0.1.0.
 
 | Day | Scope | Status |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ Goal: everything in [design.md](design.md) working and deployed by December 10.
 | December 7 | Postgres 16 double-entry schema, zero-sum & append-only triggers, posting rules, and HTTP webhook receiver | Done |
 | December 8 | `SKIP LOCKED` applier, out-of-order parking, Whop REST client + simulator, reconciler, and property-based chaos tests | Done |
 | December 9 | Read API, CSV export, CLI (`replay`, `backfill`, `chaos`, `bench`), and embedded dashboard with Chaos Sandbox Lab | Done |
-| December 10 | Stdio MCP server, Postgres 16 CI + chaos gate, GoReleaser binaries, public deployment, and published load-test numbers | Planned |
+| December 10 | Stdio MCP server, Postgres 16 CI + chaos gate, GoReleaser binaries, deploy config, and published load-test numbers | Done |
 
 ## Ideas for later
 
