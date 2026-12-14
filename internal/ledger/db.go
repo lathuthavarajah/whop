@@ -25,10 +25,9 @@ func OpenPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	cfg.MinConns = 0
 	cfg.MaxConnLifetime = 30 * time.Minute
 	cfg.MaxConnIdleTime = 5 * time.Minute
-	// Avoid named prepared-statement caching so transaction-pooled endpoints
-	// (such as Neon -pooler / PgBouncer) work without statement conflicts while
-	// keeping full binary parameter typing for JSONB/arrays.
-	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+	// Use simple protocol so transaction-pooled endpoints (Neon -pooler / PgBouncer)
+	// execute every query in a single round-trip with zero prepared statements.
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	// pgconn iterates resolved IPs sequentially; prefer IPv4 so unreachable AAAA
 	// records (common on IPv4-only hosts/containers like Render) never stall boot.
 	cfg.ConnConfig.LookupFunc = preferIPv4Lookup

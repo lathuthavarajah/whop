@@ -100,7 +100,7 @@ func quarantineMismatchTx(
 		)
 		VALUES ($1, 'critical', $2, $3, $4, $5, $6, $7, $8)`,
 		kind, entityType, entityID, idemKey,
-		ledgerMinor, apiMinor, apiCurr, details,
+		ledgerMinor, apiMinor, apiCurr, string(details),
 	)
 	if err != nil {
 		return false, fmt.Errorf("reconciler: insert drift incident %s: %w", idemKey, err)

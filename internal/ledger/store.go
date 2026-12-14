@@ -91,7 +91,7 @@ func (s *Store) PostEntryTx(ctx context.Context, tx pgx.Tx, req EntryRequest) (P
 		string(req.Source),
 		webhookID,
 		occurred,
-		metaJSON,
+		string(metaJSON),
 	).Scan(&entryID)
 
 	if errors.Is(err, pgx.ErrNoRows) {

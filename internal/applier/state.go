@@ -95,7 +95,7 @@ func recordDisputeAlertTx(ctx context.Context, tx pgx.Tx, ev DecodedEvent) error
 		fmt.Sprintf("dispute_alert:%s:created", ev.EntityID),
 		ev.Amount.Minor,
 		ev.Amount.Currency,
-		details,
+		string(details),
 	)
 	if err != nil {
 		return fmt.Errorf("applier: insert dispute alert %s: %w", ev.EntityID, err)
