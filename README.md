@@ -18,7 +18,7 @@ See [docs/design.md](docs/design.md) for the full design and trade-offs (includi
 
 ## Status
 
-v0.1.0. Everything in [docs/design.md](docs/design.md) is implemented and verified against PostgreSQL 16 and Whop's sandbox API (`sandbox-api.whop.com/api/v1`). See [docs/roadmap.md](docs/roadmap.md) for how it was built.
+v0.1.0. Everything in [docs/design.md](docs/design.md) is implemented and verified against PostgreSQL 16 and Whop's sandbox API (`sandbox-api.whop.com/api/v1`).
 
 Download a binary from the [latest release](https://github.com/lathuthavarajah/whop/releases/latest) or install with Go:
 
