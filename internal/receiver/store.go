@@ -81,7 +81,7 @@ func (s *Store) InsertRaw(ctx context.Context, rec RawEventRecord) (InsertResult
 		rec.AccountID,
 		rec.EntityID,
 		rec.WebhookTimestamp.UTC(),
-		rec.Payload,
+		string(rec.Payload),
 	).Scan(&id)
 
 	if errors.Is(err, pgx.ErrNoRows) {
